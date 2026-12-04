@@ -59,3 +59,12 @@ npm run tauri -- dev
 - Фронтенд: https://github.com/SachaXoDev/database-query-optimizer-frontend
 - Демо GitHub Pages: https://sachaxodev.github.io/database-query-optimizer-frontend/
 - Tauri: каталог `native-tauri/` в этом репозитории.
+
+## Дополнительное задание «Индексы»
+
+```sh
+psql -h localhost -p 5435 -U postgres -d database_optimizer_db -f scripts/demo_optimizer_seed.sql
+psql -h localhost -p 5435 -U postgres -d database_optimizer_db -f scripts/demo_optimizer_benchmark.sql
+```
+
+Скрипт создаёт 120 000 карточек, включает составной B-tree по `(status, cardinality, id)` и печатает время выборки и `COUNT` до и после. Ожидаемый порядок: единицы миллисекунд после включения индекса.
