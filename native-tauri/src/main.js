@@ -6,7 +6,7 @@ const app = document.querySelector('#app');
 const formatNumber = new Intl.NumberFormat('ru-RU').format;
 
 const MOCK_ITEMS = [
-  { id: 1, indexName: 'idx_users_email', tableName: 'users', columnName: 'email', indexType: 'B-Tree', cardinality: 120000, shortDescription: 'Точный поиск пользователя по адресу электронной почты.', fullDescription: 'Составной B-tree по email сокращает время входа и проверки уникальности адреса.', likesCount: 14, imageUrl: '' },
+  { id: 1, indexName: 'idx_users_email', tableName: 'users', columnName: 'email', indexType: 'B-Tree', cardinality: 120000, shortDescription: 'Точный поиск пользователя по адресу электронной почты.', fullDescription: 'Составной B-tree по email сокращает время входа и проверки уникальности адреса.', likesCount: 14, imageUrl: '', mockImage: '/media/index_users_email.jpg' },
   { id: 2, indexName: 'idx_orders_created_at', tableName: 'orders', columnName: 'created_at', indexType: 'BRIN', cardinality: 2500000, shortDescription: 'Диапазонный отбор заказов по дате создания.', fullDescription: 'BRIN хранит минимальные и максимальные значения блоков и ускоряет отчёты за период.', likesCount: 9, imageUrl: '' },
   { id: 3, indexName: 'idx_products_sku', tableName: 'products', columnName: 'sku', indexType: 'Hash', cardinality: 85000, shortDescription: 'Проверка артикула товара при загрузке каталога.', fullDescription: 'Hash-индекс даёт быстрый доступ по точному значению артикула.', likesCount: 7, imageUrl: '' },
   { id: 4, indexName: 'idx_logs_timestamp', tableName: 'logs', columnName: 'timestamp', indexType: 'BRIN', cardinality: 5000000, shortDescription: 'Выборка журналов за интервал времени.', fullDescription: 'BRIN уменьшает объём чтения при больших диапазонах дат.', likesCount: 5, imageUrl: '' },
@@ -104,10 +104,13 @@ function renderFeed(message = '') {
   }
   const card = el('article', '', 'feed-card');
   const visual = el('div', '', 'feed-visual');
-  const cover = el('div', '', 'feed-cover');
-  cover.append(el('span', item.indexType || 'Индекс', 'feed-type'), el('strong', (item.indexName || '').slice(0, 3).toUpperCase()));
-  visual.append(cover);
   if (item.imageUrl) fillPicture(visual, item);
+  else if (item.mockImage) {
+    const image = el('img');
+    image.src = item.mockImage;
+    image.alt = `Иллюстрация к индексу ${item.indexName}`;
+    visual.append(image);
+  }
   const overlay = el('div', '', 'feed-overlay');
   const meta = el('p', [item.tableName, item.columnName].filter(Boolean).join('.'), 'mono feed-table');
   const title = el('h2', item.indexName || 'Индекс');
