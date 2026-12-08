@@ -1,19 +1,21 @@
-# Database Query Optimizer — бэкенд (NestJS)
+# Доп по индексам — бэкенд (NestJS)
 
-Учебный каталог конфигураций индексов PostgreSQL: карточки индексов, черновики, публикация, отметки «Нравится» и лента. Репозиторий содержит только бэкенд и гостевой клиент Tauri; интерфейс React вынесен в отдельный репозиторий.
+Ветка содержит только серверную часть допа по индексам: каталог с точным фильтром по `cardinality`, постраничная выдача, сессионная лента в Redis и отдача описаний для поиска по фотографии. Интерфейс React — в отдельном репозитории `database-query-optimizer-frontend`, нативный клиент — в ветке `extras/tauri-clip`.
 
 ## Состав
 
 | Каталог | Назначение |
 |---|---|
 | `database_query_optimizer/` | NestJS: REST API, TypeORM, PostgreSQL, Redis, MinIO. |
-| `native-tauri/` | Гостевой клиент Tauri 2: лента, нижняя навигация, локальный поиск CLIP. |
-| `docker-compose.yml` | PostgreSQL, Redis, MinIO и Adminer для локального стенда. |
-| `lab3_postman_collection.json` | Коллекция Postman для проверки API. |
+| `scripts/` | Демонстрационные данные и проверка ленты. |
+| `docker-compose.yml` | PostgreSQL, Redis, MinIO для локального стенда. |
 
-## Стек
+## Что относится к допу
 
-NestJS 12, TypeScript 5, TypeORM, PostgreSQL 16, Redis 7, MinIO, Swagger/OpenAPI 3.0. Клиент Tauri 2, React-сборка в отдельном репозитории.
+- `GET /api/indexes` — точное сравнение `cardinality = :minCardinality`, `limit` и `offset`, `total` для пагинации.
+- `GET /api/indexes/feed` — лента из набора до 100 неповторяющихся id в Redis, независимая для гостя и пользователя с сессией.
+- `GET /api/indexes/clip-candidates` — страницы `id` и английских описаний (50–100 символов) для клиента, который считает эмбеддинги на устройстве.
+- Составной B-tree-индекс `(status, cardinality, id)` и проверка его влияния в `scripts/`.
 
 ## Запуск
 
@@ -26,45 +28,3 @@ npm run start:dev
 ```
 
 API: `http://localhost:3108/api`, Swagger: `http://localhost:3108/api/docs`.
-
-Для Tauri:
-
-```sh
-cd native-tauri
-npm ci
-cp .env.example .env.local
-# VITE_API_URL=http://<IP-сервера>:3108
-npm run tauri -- dev
-```
-
-## Основные маршруты
-
-| Метод | URL | Назначение |
-|---|---|---|
-| POST | `/api/auth/register` | Регистрация. |
-| POST | `/api/auth/login` | Вход, сессия Redis. |
-| POST | `/api/auth/logout` | Выход. |
-| GET | `/api/auth/me` | Профиль. |
-| GET | `/api/indexes` | Каталог с фильтрами и пагинацией. |
-| GET | `/api/indexes/feed` | Лента. |
-| GET | `/api/indexes/:id` | Карточка. |
-| GET | `/api/indexes/draft` | Свой черновик. |
-| POST | `/api/indexes` | Создать или обновить черновик. |
-| PUT | `/api/indexes/:id/publish` | Опубликовать. |
-| DELETE | `/api/indexes/:id` | Логически удалить. |
-| POST | `/api/indexes/:id/like` | Поставить или снять лайк. |
-
-## Ссылки
-
-- Фронтенд: https://github.com/SachaXoDev/database-query-optimizer-frontend
-- Демо GitHub Pages: https://sachaxodev.github.io/database-query-optimizer-frontend/
-- Tauri: каталог `native-tauri/` в этом репозитории.
-
-## Дополнительное задание «Индексы»
-
-```sh
-psql -h localhost -p 5435 -U postgres -d database_optimizer_db -f scripts/demo_optimizer_seed.sql
-psql -h localhost -p 5435 -U postgres -d database_optimizer_db -f scripts/demo_optimizer_benchmark.sql
-```
-
-Скрипт создаёт 120 000 карточек, включает составной B-tree по `(status, cardinality, id)` и печатает время выборки и `COUNT` до и после. Ожидаемый порядок: единицы миллисекунд после включения индекса.
