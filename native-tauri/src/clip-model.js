@@ -1,12 +1,13 @@
 import {
-  AutoProcessor, AutoTokenizer, CLIPTextModelWithProjection, CLIPVisionModelWithProjection, RawImage, env,
+  AutoProcessor, AutoTokenizer, RawImage, SiglipTextModel, SiglipVisionModel, env,
 } from '@huggingface/transformers';
 import { l2normalize } from './clip-ranking.js';
 
-export const MODEL_ID = 'Xenova/clip-vit-base-patch32';
-export const MODEL_REVISION = '6b7c523703ae26e39be4b03774966f8571c7f523';
+export const MODEL_ID = 'Xenova/siglip-base-patch16-224';
+export const MODEL_REVISION = '4649052661e53c7000355844105f8a1792088239';
 const BATCH_SIZE = 8;
-const DIMENSIONS = 512;
+const DIMENSIONS = 768;
+const MAX_TOKENS = 64;
 
 export async function loadClip(device, progress_callback) {
   const bundled = device === 'wasm' && import.meta.env?.VITE_BUNDLE_CLIP === '1';
@@ -17,10 +18,10 @@ export async function loadClip(device, progress_callback) {
   const modelOptions = { ...options, device, dtype: 'q8' };
   const tokenizer = await AutoTokenizer.from_pretrained(MODEL_ID, options);
   const processor = await AutoProcessor.from_pretrained(MODEL_ID, options);
-  const text = await CLIPTextModelWithProjection.from_pretrained(MODEL_ID, modelOptions);
+  const text = await SiglipTextModel.from_pretrained(MODEL_ID, modelOptions);
   let vision;
   try {
-    vision = await CLIPVisionModelWithProjection.from_pretrained(MODEL_ID, modelOptions);
+    vision = await SiglipVisionModel.from_pretrained(MODEL_ID, modelOptions);
   } catch (error) {
     await text.dispose();
     throw error;
@@ -31,12 +32,12 @@ export async function loadClip(device, progress_callback) {
       const result = [];
       for (let offset = 0; offset < captions.length; offset += BATCH_SIZE) {
         const batch = captions.slice(offset, offset + BATCH_SIZE);
-        const inputs = tokenizer(batch, { padding: true, truncation: true, max_length: 77 });
-        const { text_embeds } = await text(inputs);
+        const inputs = tokenizer(batch, { padding: 'max_length', truncation: true, max_length: MAX_TOKENS });
+        const { pooler_output } = await text(inputs);
         try {
-          for (let row = 0; row < batch.length; row++) result.push(projectedRow(text_embeds, row));
+          for (let row = 0; row < batch.length; row++) result.push(pooledRow(pooler_output, row));
         } finally {
-          text_embeds.dispose();
+          pooler_output.dispose();
         }
         onBatch?.(result.length);
       }
@@ -44,11 +45,11 @@ export async function loadClip(device, progress_callback) {
     },
     async embedImage(blobOrImage) {
       const image = await RawImage.read(blobOrImage);
-      const { image_embeds } = await vision(await processor(image));
+      const { pooler_output } = await vision(await processor(image));
       try {
-        return projectedRow(image_embeds, 0);
+        return pooledRow(pooler_output, 0);
       } finally {
-        image_embeds.dispose();
+        pooler_output.dispose();
       }
     },
     async dispose() {
@@ -57,9 +58,9 @@ export async function loadClip(device, progress_callback) {
   };
 }
 
-function projectedRow(tensor, row) {
+function pooledRow(tensor, row) {
   if (tensor.dims.length !== 2 || tensor.dims[1] !== DIMENSIONS || tensor.dims[0] <= row) {
-    throw new Error(`Unexpected CLIP projection dimensions: ${tensor.dims}.`);
+    throw new Error(`Unexpected SigLIP pooled dimensions: ${tensor.dims}.`);
   }
   return l2normalize(tensor.data.subarray(row * DIMENSIONS, (row + 1) * DIMENSIONS));
 }

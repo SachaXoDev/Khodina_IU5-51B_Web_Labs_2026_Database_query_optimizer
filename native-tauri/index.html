@@ -7,18 +7,46 @@
     <script type="module" src="/src/main.js"></script>
   </head>
   <body>
-    <div class="phone">
-      <header class="topbar">
-        <a class="brand" href="#/feed"><span class="dot"></span>DB OPTIMIZER</a>
-        <button class="clip-button" type="button" id="clip-open" aria-label="Поиск по фото">⌕</button>
-      </header>
-      <main id="app"></main>
-      <nav class="tabbar" aria-label="Основная навигация">
-        <button type="button" data-view="feed"><span>▷</span>Лента</button>
-        <button type="button" data-view="create" disabled><span>⊕</span>Добавление</button>
-        <button type="button" data-view="catalog"><span>▦</span>Плитка</button>
-        <button type="button" data-view="login" disabled><span>◯</span>Вход</button>
-      </nav>
+    <div id="root">
+      <div class="phone-screen">
+        <main id="app"></main>
+        <nav class="mobile-tabbar" aria-label="Основная навигация">
+          <button type="button" class="tab-item" data-view="feed">
+            <span class="tab-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polygon points="5 3 19 12 5 21 5 3" />
+              </svg>
+            </span>
+            <span class="tab-label">Лента</span>
+          </button>
+          <button type="button" class="tab-item" data-view="add">
+            <span class="tab-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <path d="M12 8v8M8 12h8" />
+              </svg>
+            </span>
+            <span class="tab-label">Добавление</span>
+          </button>
+          <button type="button" class="tab-item" data-view="catalog">
+            <span class="tab-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+              </svg>
+            </span>
+            <span class="tab-label">Плитка</span>
+          </button>
+          <button type="button" class="tab-item" data-view="login">
+            <span class="tab-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 21c0-4 3.6-6 8-6s8 2 8 6" />
+              </svg>
+            </span>
+            <span class="tab-label">Вход</span>
+          </button>
+        </nav>
+      </div>
     </div>
   </body>
 </html>

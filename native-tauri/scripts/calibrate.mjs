@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { loadClip, MODEL_ID, MODEL_REVISION } from '../src/clip-model.js';
 import { bySimilarity, candidatePages, DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, scoreEntries, selectMatches } from '../src/clip-ranking.js';
 
-const api = process.env.CLIP_DEMO_API;
+const api = process.env.SIGLIP_DEMO_API;
 const seed = await readFile(new URL('../../scripts/demo_optimizer_seed.sql', import.meta.url), 'utf8');
 const captions = new Map([...seed.matchAll(/^\s*\(\d+, '([a-z_]+)', '((?:[^'\r\n]|'')*)',/gm)]
   .map(([, slug, caption]) => [slug, caption.replaceAll("''", "'")]));
@@ -86,7 +86,7 @@ for (let hundredths = Math.round(MIN_THRESHOLD * 100); hundredths <= Math.round(
     recall: tp / relevant, f1: (2 * tp) / (2 * tp + fp + fn) });
 }
 const best = [...rates].sort((a, b) => b.f1 - a.f1 || (b.precision ?? 0) - (a.precision ?? 0) || b.threshold - a.threshold)[0];
-console.log(`\nExploratory fixture sweep (no held-out accuracy estimate). Raw cosine ≥0.40 passes ${pairs.filter(({ label, cosine }) => label === 'relevant' && cosine >= 0.40).length}/${relevant} labeled positive pairs.`);
+console.log(`\nExploratory fixture sweep (no held-out accuracy estimate). SigLIP cosine is not normalised: sweep ${MIN_THRESHOLD}…${MAX_THRESHOLD}. Raw cosine ≥0.00 passes ${pairs.filter(({ label, cosine }) => label === 'relevant' && cosine >= 0).length}/${relevant} labeled positive pairs.`);
 console.table({ default: rates.find((row) => row.threshold === DEFAULT_THRESHOLD), bestFixtureF1: best });
 console.table([1, 3, 5].map((k) => {
   const hits = rankings.map((rows) => selectMatches(rows, DEFAULT_THRESHOLD, k));

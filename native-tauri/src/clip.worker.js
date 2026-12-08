@@ -46,7 +46,7 @@ self.onmessage = async ({ data: { file, candidates, compared } }) => {
     if (!clip) {
       const bundled = import.meta.env.VITE_BUNDLE_CLIP === '1';
       failure = bundled ? 'Не удалось загрузить встроенную модель.' : 'Не удалось загрузить модель. Проверьте подключение к интернету.';
-      status(bundled ? 'Загрузка встроенной модели CLIP…' : 'Загрузка модели CLIP (около 154 МБ при первом запуске)…');
+      status(bundled ? 'Загрузка встроенной модели SigLIP…' : 'Загрузка модели SigLIP (около 214 МБ при первом запуске)…');
       let lastProgress = 0;
       clip = await loadClip('wasm', (item) => {
         if (item.status === 'progress' && item.file.endsWith('.onnx') && performance.now() - lastProgress > 150) {
@@ -86,7 +86,7 @@ self.onmessage = async ({ data: { file, candidates, compared } }) => {
     while (textCache.size > MAX_CACHED_CAPTIONS) textCache.delete(textCache.keys().next().value);
     self.postMessage({ scores: scoreEntries(imageVector, candidates, captions.map((caption) => available.get(caption))) });
   } catch (error) {
-    console.warn('Ошибка обработки CLIP', error);
+    console.warn('Ошибка обработки SigLIP', error);
     self.postMessage({ error: failure });
   }
 };

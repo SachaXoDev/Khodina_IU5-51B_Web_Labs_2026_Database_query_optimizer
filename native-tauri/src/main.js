@@ -1,8 +1,17 @@
 import './style.css';
-import { catalog, detail, PAGE_SIZE, thumbnail } from './api.js';
+import { catalog, detail, feed, PAGE_SIZE, thumbnail } from './api.js';
 import { imageSearch } from './image-search.js';
 
 const app = document.querySelector('#app');
+
+/* телефон 390x844 вписывается в окно масштабом: форма остаётся вытянутой */
+function fitPhone() {
+  const scale = Math.min(1, (window.innerWidth - 24) / 414, (window.innerHeight - 24) / 868);
+  document.documentElement.style.setProperty('--phone-scale', Math.max(0.4, scale).toFixed(3));
+}
+fitPhone();
+window.addEventListener('resize', fitPhone);
+
 const formatNumber = new Intl.NumberFormat('ru-RU').format;
 
 const MOCK_ITEMS = [
@@ -14,156 +23,219 @@ const MOCK_ITEMS = [
   { id: 6, indexName: 'idx_orders_customer_id', tableName: 'orders', columnName: 'customer_id', indexType: 'B-Tree', cardinality: 10000, shortDescription: 'История заказов клиента по идентификатору.', fullDescription: 'Индекс по customer_id ускоряет выборку заказов конкретного клиента.', likesCount: 3, imageUrl: '' },
 ];
 
-let feedItems = [];
-let feedIndex = 0;
-let liked = new Set();
+let feedCurrent = null;
+let feedBatchSize = 0;
+let feedBusy = false;
 let feedRun;
 let listRun;
 let detailRun;
 let offset = 0;
-let applied = { search: '', indexType: '', minCardinality: '' };
+let applied = { minCardinality: '' };
 let currentView = 'feed';
 
-const feedPage = document.createElement('section');
-feedPage.className = 'view feed-view';
-const listPage = document.createElement('section');
-listPage.className = 'view catalog-view';
-listPage.innerHTML = `
-  <div class="section-head"><h2>Каталог индексов</h2><p class="message" role="status"></p></div>
-  <form class="surface controls filters" aria-label="Фильтры каталога">
-    <label>Поиск<input name="search" type="search" maxlength="150" placeholder="Название или таблица"></label>
-    <label>Тип<select name="indexType">
-      <option value="">Любой</option><option>B-Tree</option><option>BRIN</option><option value="Hash">Hash</option><option>GIN</option>
-    </select></label>
-    <label>Число строк<input name="minCardinality" type="number" min="0" max="2147483647" step="1" placeholder="Точно"></label>
-    <button type="submit" class="primary">Найти</button>
-    <button type="reset">Сбросить</button>
-  </form>
-  <div class="catalog-grid"></div>
-  <nav class="pager" aria-label="Страницы каталога" hidden>
-    <button type="button">Назад</button><span></span><button type="button">Далее</button>
-  </nav>`;
-const detailPage = document.createElement('section');
-detailPage.className = 'view detail-view';
-detailPage.hidden = true;
-const clipPage = document.createElement('section');
-clipPage.className = 'view clip-view';
-clipPage.hidden = true;
-app.append(feedPage, listPage, detailPage, clipPage);
+/* --- контейнеры страниц --- */
+const feedPage = document.createElement('main');
+feedPage.className = 'vibes-feed-container';
 
-const filters = listPage.querySelector('.filters');
-const listStatus = listPage.querySelector('.section-head .message');
-const grid = listPage.querySelector('.catalog-grid');
-const pager = listPage.querySelector('.pager');
-const [previous, next] = pager.querySelectorAll('button');
+const listPage = document.createElement('div');
+listPage.className = 'page-wrap';
+listPage.innerHTML = `
+  <header class="mobile-header">
+    <div class="header-logo-group">
+      <span class="brand-logo-text">DB OPTIMIZER</span>
+      <span class="header-pipe" aria-hidden="true">|</span>
+      <span class="service-name">Каталог индексов</span>
+    </div>
+  </header>
+  <main class="page-scrollable">
+    <div class="content-padding">
+      <form class="filter-cardinality-box" aria-label="Поиск по cardinality">
+        <div class="search-form-row">
+          <div class="search-input-box">
+            <input class="search-input-field" id="num-query" name="minCardinality" type="number"
+                   min="0" max="10000000" step="1" placeholder="Поиск по cardinality..." />
+          </div>
+          <button class="btn-search-action" type="submit">Найти</button>
+        </div>
+        <div class="slider-row">
+          <input id="slider-query" class="cardinality-range-slider" type="range"
+                 min="0" max="5000000" step="50000" value="0" />
+          <div class="slider-scale-labels"><span>0</span><span>1.5M</span><span>3M</span><span>5M+</span></div>
+        </div>
+        <button type="button" class="catalog-reset">Сбросить фильтр</button>
+      </form>
+      <p class="catalog-summary" role="status"></p>
+      <div class="index-grid-2col"></div>
+      <nav class="catalog-pagination" aria-label="Страницы каталога" hidden>
+        <button type="button" data-page="first" aria-label="Первая страница" title="Первая страница">«</button>
+        <button type="button" data-page="prev">Назад</button>
+        <span></span>
+        <button type="button" data-page="next">Далее</button>
+        <button type="button" data-page="last" aria-label="Последняя страница" title="Последняя страница">»</button>
+      </nav>
+    </div>
+  </main>`;
+
+const detailPage = document.createElement('main');
+detailPage.className = 'vibes-feed-container';
+detailPage.hidden = true;
+
+const addPage = document.createElement('main');
+addPage.className = 'page-wrap';
+addPage.hidden = true;
+addPage.innerHTML = `
+  <header class="mobile-header">
+    <div class="header-logo-group">
+      <span class="brand-logo-text">DB OPTIMIZER</span>
+      <span class="header-pipe" aria-hidden="true">|</span>
+      <span class="service-name">Добавление индекса</span>
+    </div>
+  </header>
+  <main class="page-scrollable">
+    <div class="content-padding">
+      <div class="guest-note">
+        <h2>Добавление недоступно в гостевом клиенте</h2>
+        <p>Приложение работает без входа: оно не создаёт черновики, не публикует и не удаляет индексы.
+          Форма добавления доступна автору в веб-приложении после входа.</p>
+        <a class="guest-note-link" href="#/catalog">Открыть плитку</a>
+      </div>
+    </div>
+  </main>`;
+
+const loginPage = document.createElement('main');
+loginPage.className = 'page-wrap';
+loginPage.hidden = true;
+loginPage.innerHTML = `
+  <header class="mobile-header">
+    <div class="header-logo-group">
+      <span class="brand-logo-text">DB OPTIMIZER</span>
+      <span class="header-pipe" aria-hidden="true">|</span>
+      <span class="service-name">Вход</span>
+    </div>
+  </header>
+  <main class="page-scrollable">
+    <div class="content-padding">
+      <div class="guest-note">
+        <h2>Вход выполняется в веб-приложении</h2>
+        <p>Гостевой клиент только читает опубликованные индексы: сессии, профиль и изменение данных
+          остаются в веб-интерфейсе.</p>
+        <a class="guest-note-link" href="#/catalog">Открыть плитку</a>
+      </div>
+    </div>
+  </main>`;
+
+app.append(feedPage, listPage, detailPage, addPage, loginPage);
+
+// Поиск по фото (SigLIP) — верхний раздел страницы плитки.
+listPage.querySelector('.content-padding').prepend(imageSearch());
+
+const filters = listPage.querySelector('.filter-cardinality-box');
+const listSummary = listPage.querySelector('.catalog-summary');
+const grid = listPage.querySelector('.index-grid-2col');
+const pager = listPage.querySelector('.catalog-pagination');
+
+const numberInput = filters.querySelector('#num-query');
+const slider = filters.querySelector('#slider-query');
+slider.addEventListener('input', () => { numberInput.value = slider.value; });
+numberInput.addEventListener('input', () => {
+  const value = Number(numberInput.value);
+  slider.value = String(Number.isFinite(value) ? Math.min(5000000, Math.max(0, value)) : 0);
+});
 
 filters.addEventListener('submit', (event) => {
   event.preventDefault();
-  const fields = new FormData(filters);
-  applied = Object.fromEntries([...fields].map(([key, value]) => [key, value.trim()]));
+  const value = String(new FormData(filters).get('minCardinality') || '').trim();
+  applied = { minCardinality: value };
   loadList(0);
 });
-filters.addEventListener('reset', () => {
-  applied = { search: '', indexType: '', minCardinality: '' };
+filters.querySelector('.catalog-reset').addEventListener('click', () => {
+  filters.reset();
+  slider.value = '0';
+  applied = { minCardinality: '' };
   loadList(0);
 });
-previous.addEventListener('click', () => loadList(Math.max(0, offset - PAGE_SIZE)));
-next.addEventListener('click', () => loadList(offset + PAGE_SIZE));
+pager.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-page]');
+  if (!button || button.disabled) return;
+  const last = Math.max(0, Math.floor((listTotal - 1) / PAGE_SIZE) * PAGE_SIZE);
+  const target = {
+    first: 0,
+    prev: Math.max(0, offset - PAGE_SIZE),
+    next: offset + PAGE_SIZE,
+    last,
+  }[button.dataset.page];
+  if (Number.isFinite(target)) loadList(target);
+});
 
-document.querySelector('#clip-open').addEventListener('click', () => { location.hash = '#/clip'; });
-document.querySelectorAll('.tabbar button').forEach((button) => {
+const TAB_ROUTES = { feed: '#/feed', add: '#/add', catalog: '#/catalog', login: '#/login' };
+document.querySelectorAll('.tabbar button, .mobile-tabbar button').forEach((button) => {
   button.addEventListener('click', () => {
-    const view = button.dataset.view;
-    if (view === 'catalog') location.hash = '#/catalog';
-    if (view === 'feed') location.hash = '#/feed';
-    if (view === 'create' || view === 'login') return;
+    const target = TAB_ROUTES[button.dataset.view];
+    if (target && location.hash !== target) location.hash = target;
   });
 });
 
+let listTotal = 0;
+
+/* --- лента: /api/indexes/feed, партия в Redis (как FeedPage в React) --- */
 async function loadFeed() {
   dispose(feedRun);
   const run = feedRun = requestScope();
-  feedItems = [];
-  feedIndex = 0;
+  feedCurrent = null;
   renderFeed('Загрузка ленты…');
   try {
-    const page = await catalog({ search: '', indexType: '', minCardinality: '', offset: 0 }, run.signal);
+    const result = await feed({}, run.signal);
     if (run.signal.aborted) return;
-    feedItems = page.items?.length ? page.items : MOCK_ITEMS;
+    feedCurrent = result.current;
+    feedBatchSize = result.batchSize;
   } catch {
-    feedItems = MOCK_ITEMS;
+    feedCurrent = MOCK_ITEMS[0];
+    feedBatchSize = MOCK_ITEMS.length;
+    renderFeed('Сервер недоступен, показана демонстрационная карточка.');
+    return;
   }
   renderFeed();
 }
 
-function renderFeed(message = '') {
-  const item = feedItems[feedIndex];
-  if (!item) {
-    feedPage.replaceChildren(el('p', message || 'В ленте пока нет карточек.', 'message'));
+async function nextFeed() {
+  if (feedBusy) return;
+  feedBusy = true;
+  const controller = new AbortController();
+  try {
+    const result = await feed({ id: feedCurrent?.id, next: true }, controller.signal);
+    feedCurrent = result.current;
+    feedBatchSize = result.batchSize;
+    if (!feedCurrent) {
+      renderFeed('Индекс больше недоступен.', { links: true });
+      return;
+    }
+    renderFeed();
+  } catch {
+    renderFeed('Не удалось получить следующую карточку.');
+  } finally {
+    feedBusy = false;
+  }
+}
+
+function renderFeed(message = '', { links = false } = {}) {
+  if (!feedCurrent) {
+    feedPage.replaceChildren(emptyState(message || 'В ленте пока нет опубликованных индексов.', links));
     return;
   }
-  const card = el('article', '', 'feed-card');
-  const visual = el('div', '', 'feed-visual');
-  if (item.imageUrl) fillPicture(visual, item);
-  else if (item.mockImage) {
-    const image = el('img');
-    image.src = item.mockImage;
-    image.alt = `Иллюстрация к индексу ${item.indexName}`;
-    visual.append(image);
-  }
-  const overlay = el('div', '', 'feed-overlay');
-  const meta = el('p', [item.tableName, item.columnName].filter(Boolean).join('.'), 'mono feed-table');
-  const title = el('h2', item.indexName || 'Индекс');
-  const desc = el('p', item.fullDescription || item.shortDescription || 'Описания нет.', 'feed-description');
-  const expand = el('button', 'Развернуть', 'link-button');
-  expand.type = 'button';
-  expand.addEventListener('click', () => {
-    desc.classList.toggle('expanded');
-    expand.textContent = desc.classList.contains('expanded') ? 'Свернуть' : 'Развернуть';
-  });
-  overlay.append(el('span', item.indexType || 'Индекс', 'badge'), meta, title, desc, expand);
-  const actions = el('aside', '', 'feed-actions');
-  const like = el('button', `♥ ${formatNumber(item.likesCount || 0)}`, 'round-action');
-  like.type = 'button';
-  like.classList.toggle('liked', liked.has(item.id));
-  like.addEventListener('click', () => {
-    if (liked.has(item.id)) liked.delete(item.id); else liked.add(item.id);
-    like.classList.toggle('liked', liked.has(item.id));
-    like.textContent = `♥ ${formatNumber((item.likesCount || 0) + (liked.has(item.id) ? 1 : 0))}`;
-  });
-  const nextButton = el('button', '→', 'round-action');
-  nextButton.type = 'button';
-  nextButton.setAttribute('aria-label', 'Следующая карточка');
-  nextButton.addEventListener('click', () => {
-    feedIndex = (feedIndex + 1) % feedItems.length;
-    renderFeed();
-  });
-  const cardinality = el('span', `CARDINALITY\n${formatNumber(item.cardinality || 0)}`, 'metric');
-  actions.append(like, nextButton, cardinality);
-  card.append(visual, overlay, actions);
-  feedPage.replaceChildren(card);
+  feedPage.replaceChildren(presentation(feedCurrent, {
+    onNext: nextFeed,
+    detailsHref: `#/indexes/${feedCurrent.id}`,
+  }));
 }
 
-function fillPicture(container, item) {
-  (async () => {
-    try {
-      const blob = await thumbnail(item.imageUrl, new AbortController().signal);
-      const image = el('img');
-      image.alt = `Иллюстрация к индексу ${item.indexName}`;
-      image.src = URL.createObjectURL(blob);
-      await image.decode();
-      container.append(image);
-    } catch { /* обложка остаётся */ }
-  })();
-}
-
+/* --- каталог --- */
 async function loadList(pageOffset) {
   dispose(listRun);
   const run = listRun = requestScope();
   grid.replaceChildren();
   pager.hidden = true;
-  listStatus.classList.remove('error');
-  listStatus.textContent = 'Загрузка каталога…';
+  listSummary.classList.remove('error');
+  listSummary.textContent = 'Загрузка каталога…';
   try {
     const { items, total } = await catalog({ ...applied, offset: pageOffset }, run.signal);
     if (run.signal.aborted) return;
@@ -172,98 +244,202 @@ async function loadList(pageOffset) {
       return;
     }
     offset = pageOffset;
+    listTotal = total;
     if (total === 0 || items.length === 0) {
-      listStatus.textContent = 'Нет индексов по заданным фильтрам.';
+      listSummary.textContent = 'Нет индексов по заданным фильтрам.';
       return;
     }
-    listStatus.textContent = `Показано ${formatNumber(offset + 1)}–${formatNumber(offset + items.length)} из ${formatNumber(total)}`;
-    grid.append(...items.map((item) => card(item, run)));
-    previous.disabled = offset === 0;
-    next.disabled = offset + PAGE_SIZE >= total;
-    pager.querySelector('span').textContent = `Стр. ${formatNumber(1 + offset / PAGE_SIZE)} из ${formatNumber(Math.ceil(total / PAGE_SIZE))}`;
-    pager.hidden = false;
-  } catch (error) {
-    if (!run.signal.aborted) {
-      listStatus.textContent = 'Сервер недоступен, показаны демонстрационные карточки.';
-      grid.append(...MOCK_ITEMS.map((item) => card(item, run)));
-    }
+    listSummary.textContent = `Найдено: ${formatNumber(total)} · Показано ${formatNumber(offset + 1)}–${formatNumber(offset + items.length)}`;
+    grid.append(...items.map((item) => tile(item, run)));
+    const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    pager.hidden = lastPage <= 1;
+    pager.querySelector('[data-page="first"]').disabled = offset === 0;
+    pager.querySelector('[data-page="prev"]').disabled = offset === 0;
+    pager.querySelector('[data-page="next"]').disabled = offset + PAGE_SIZE >= total;
+    pager.querySelector('[data-page="last"]').disabled = offset + PAGE_SIZE >= total;
+    pager.querySelector('span').textContent = `Стр. ${formatNumber(1 + offset / PAGE_SIZE)} из ${formatNumber(lastPage)}`;
+  } catch {
+    if (run.signal.aborted) return;
+    listSummary.textContent = 'Сервер недоступен, показаны демонстрационные карточки.';
+    listTotal = MOCK_ITEMS.length;
+    grid.append(...MOCK_ITEMS.map((item) => tile(item, run)));
+    pager.hidden = true;
   }
 }
 
-function card(item, run) {
-  const article = el('article', '', 'card');
-  const link = el('a');
+function tile(item, run) {
+  const wrapper = el('article', '', 'tile-card-wrapper');
+  const link = el('a', '', 'tile-card');
   link.href = `#/indexes/${item.id}`;
-  const body = el('div', '', 'card-body');
-  body.append(el('p', item.indexType || 'Индекс', 'eyebrow'), el('h3', item.indexName),
-    el('p', [item.tableName, item.columnName].filter(Boolean).join('.'), 'mono muted'),
-    el('p', item.shortDescription || 'Краткого описания нет.', 'description'));
-  link.append(picture(item, run), body);
-  article.append(link);
-  return article;
+  const image = el('div', '', 'tile-image-wrapper');
+  image.append(picture(item, run, 'tile-image'));
+  const info = el('div', '', 'tile-info');
+  const title = el('h2', item.indexName || 'Индекс', 'tile-title');
+  title.title = item.indexName || '';
+  info.append(
+    title,
+    el('span', [item.tableName, item.columnName].filter(Boolean).join('.'), 'tile-subtitle'),
+    el('span', `Cardinality: ${formatNumber(item.cardinality || 0)}`, 'tile-time'),
+  );
+  link.append(image, info);
+  const likes = el('span', '', 'tile-likes-badge');
+  likes.setAttribute('aria-label', `Отметок «Нравится»: ${item.likesCount || 0}`);
+  likes.append(el('span', '♡', ''), document.createTextNode(` ${formatNumber(item.likesCount || 0)}`));
+  wrapper.append(link, likes);
+  return wrapper;
 }
 
+/* --- подробности --- */
 async function loadDetail(id) {
   dispose(detailRun);
   const run = detailRun = requestScope();
-  const back = el('a', '← В каталог', 'back');
-  back.href = '#/catalog';
-  const status = el('p', 'Загрузка индекса…', 'message');
-  status.setAttribute('role', 'status');
-  detailPage.replaceChildren(back, status);
-  back.focus();
+  detailPage.replaceChildren(emptyState('Загрузка индекса…'));
   try {
     const item = await detail(id, run.signal);
     if (run.signal.aborted) return;
     renderDetail(item);
   } catch {
     const item = feedItems.find((entry) => entry.id === id) || MOCK_ITEMS.find((entry) => entry.id === id);
-    if (item) renderDetail(item); else status.textContent = 'Карточка не найдена.';
+    if (item) renderDetail(item);
+    else detailPage.replaceChildren(emptyState('Карточка не найдена.'));
   }
 }
 
 function renderDetail(item) {
-  const title = el('div', '', 'hero detail-hero');
-  title.append(el('p', item.indexType || 'Опубликованный индекс', 'eyebrow'), el('h1', item.indexName));
-  const article = el('article', '', 'surface detail-body');
-  const text = el('div');
-  text.append(el('h2', 'Об индексе'), el('p', item.fullDescription || item.shortDescription || 'Описания нет.', 'full-description'));
-  const metadata = el('dl');
-  const cardinality = Number.isFinite(item.cardinality) ? formatNumber(item.cardinality) : '—';
-  for (const [name, value] of [
-    ['Таблица', item.tableName], ['Столбец', item.columnName], ['Тип индекса', item.indexType], ['Число строк', cardinality],
-    ['Автор', item.authorUsername], ['Дата публикации', formatDate(item.publishedAt)],
-    ['Лайки', Number.isFinite(item.likesCount) ? formatNumber(item.likesCount) : '—'],
-  ]) metadata.append(el('dt', name), el('dd', value || '—'));
-  text.append(metadata);
-  article.append(picture(item, { signal: new AbortController().signal, urls: new Set() }), text);
-  detailPage.replaceChildren(title, article);
+  detailPage.replaceChildren(presentation(item, { backHref: '#/catalog' }));
 }
 
-function picture(item, run) {
-  const container = el('div', '', 'picture');
-  const placeholder = el('span', item.imageUrl ? 'Загрузка изображения…' : 'Нет изображения');
-  container.append(placeholder);
-  if (!item.imageUrl) return container;
+/* --- общий полноэкранный экран карточки (как в React-приложении) --- */
+function presentation(item, { onNext, detailsHref, backHref } = {}) {
+  const page = el('main', '', 'vibes-feed-container');
+
+  const media = el('div', '', 'vibes-media-layer');
+  const cover = picture(item, { signal: new AbortController().signal, urls: new Set() }, 'vibes-cover');
+  media.append(cover, el('div', '', 'vibes-gradient-overlay'));
+
+  const top = el('div', '', 'vibes-top-bar');
+  const brand = el('div', '', 'vibes-brand');
+  if (backHref) {
+    const back = el('a', 'В каталог');
+    back.href = backHref;
+    brand.append(back);
+  } else {
+    brand.append(el('span', '', 'live-dot'), el('span', 'DB OPTIMIZER', 'brand-logo-text'));
+  }
+  top.append(brand);
+
+  const actions = el('aside', '', 'vibes-sidebar-actions');
+  actions.setAttribute('aria-label', 'Действия и параметры');
+  // гостевой клиент: отметка «Нравится» только отображается, как в React при user = null
+  const like = el('span', '', 'vibes-action-btn');
+  like.setAttribute('aria-label', `Отметок «Нравится»: ${item.likesCount || 0}`);
+  const heart = el('span', '♡', 'action-icon-circle');
+  heart.setAttribute('aria-hidden', 'true');
+  like.append(heart, el('span', formatNumber(item.likesCount || 0), 'action-count'));
+  actions.append(like);
+
+  if (onNext) {
+    const next = el('button', '', 'vibes-action-btn');
+    next.type = 'button';
+    const circle = el('span', '→', 'action-icon-circle next-circle');
+    circle.setAttribute('aria-hidden', 'true');
+    next.append(circle, el('span', 'Далее', 'action-count next-label'));
+    next.addEventListener('click', () => { onNext(); });
+    actions.append(next);
+  }
+
+  const metric = el('div', '', 'vibes-side-metric');
+  metric.title = 'Мощность индекса (Cardinality)';
+  metric.append(el('span', 'CARDINALITY', 'side-metric-label'),
+                el('span', formatNumber(item.cardinality || 0), 'side-metric-val'));
+  actions.append(metric);
+
+  // второй параметр как в лабораторных: оценочное время построения индекса
+  const seconds = Number.isFinite(item.estimatedCreationTimeSec)
+    ? item.estimatedCreationTimeSec
+    : Math.max(1, Math.ceil((item.cardinality || 0) / 1000000));
+  const time = el('div', '', 'vibes-side-metric');
+  time.title = 'Оценочное время создания (1 с на 1 млн строк)';
+  time.append(el('span', 'ВРЕМЯ', 'side-metric-label'), el('span', `~${seconds}s`, 'side-metric-val'));
+  actions.append(time);
+
+  const bottom = el('div', '', 'vibes-bottom-overlay');
+  const tags = el('div', '', 'vibes-tags-row');
+  if (item.indexType) tags.append(el('span', item.indexType, 'vibes-type-pill'));
+  const table = [item.tableName, item.columnName].filter(Boolean).join('.');
+  if (table) tags.append(el('span', table, 'vibes-table-pill'));
+  bottom.append(tags, el('h1', item.indexName || 'Индекс', 'vibes-title'));
+
+  const description = item.fullDescription || item.shortDescription;
+  if (description) {
+    const wrapper = el('div', '', 'vibes-desc-wrapper');
+    const text = el('p', description, 'vibes-desc-text collapsed');
+    const toggle = el('button', 'Развернуть', 'desc-toggle-btn');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', () => {
+      const expanded = text.classList.toggle('expanded');
+      text.classList.toggle('collapsed', !expanded);
+      toggle.textContent = expanded ? 'Свернуть' : 'Развернуть';
+      toggle.setAttribute('aria-expanded', String(expanded));
+    });
+    wrapper.append(text, toggle);
+    bottom.append(wrapper);
+  }
+
+  if (detailsHref) {
+    const link = el('a', 'Подробнее', 'preview-detail-link');
+    link.href = detailsHref;
+    bottom.append(link);
+  }
+
+  page.append(media, top, actions, bottom);
+  return page;
+}
+
+function emptyState(text, withLinks = false) {
+  const box = el('div', '', 'page-state');
+  box.append(el('p', text));
+  if (withLinks) {
+    const feed = el('a', 'Обновить ленту');
+    feed.href = '#/feed';
+    const catalog = el('a', 'Открыть каталог');
+    catalog.href = '#/catalog';
+    box.append(feed, catalog);
+  }
+  return box;
+}
+
+/* --- изображения: как IndexImage в React (fallback на DefaultImage) --- */
+const FALLBACK_IMAGE = '/DefaultImage.jpg';
+
+function picture(item, run, className) {
+  const image = el('img', '', className);
+  image.alt = `Иллюстрация к индексу ${item.indexName}`;
+  image.loading = 'lazy';
+  const useFallback = () => {
+    // в ленте обложку-заглушку не показываем: остаётся тёмный фон с подсветкой
+    if (className.includes('vibes-cover')) { image.remove(); return; }
+    image.src = FALLBACK_IMAGE;
+    image.classList.add('is-fallback');
+  };
+  useFallback();
+  image.addEventListener('error', () => {
+    if (image.src.endsWith(FALLBACK_IMAGE)) return;      // уже заглушка
+    useFallback();
+  });
+  if (!item.imageUrl) return image;
   (async () => {
-    let src;
     try {
       const blob = await thumbnail(item.imageUrl, run.signal);
       if (run.signal.aborted) return;
-      src = URL.createObjectURL(blob);
+      const src = URL.createObjectURL(blob);
       run.urls.add(src);
-      const image = el('img');
-      image.alt = `Иллюстрация к индексу ${item.indexName}`;
-      image.decoding = 'async';
       image.src = src;
-      await image.decode();
-      if (!run.signal.aborted) container.replaceChildren(image);
-    } catch {
-      if (!run.signal.aborted) placeholder.textContent = 'Изображение недоступно';
-      if (src && run.urls.delete(src)) URL.revokeObjectURL(src);
-    }
+      image.classList.remove('is-fallback');
+    } catch { /* остаётся обложка или заглушка */ }
   })();
-  return container;
+  return image;
 }
 
 function requestScope() {
@@ -278,11 +454,6 @@ function dispose(run) {
   run.urls.clear();
 }
 
-function formatDate(value) {
-  const date = Date.parse(value);
-  return Number.isFinite(date) ? new Date(date).toLocaleDateString('ru-RU') : '';
-}
-
 function el(tag, text = '', className = '') {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -290,16 +461,17 @@ function el(tag, text = '', className = '') {
   return node;
 }
 
+/* --- переключение экранов --- */
 function showView(view) {
   currentView = view;
   feedPage.hidden = view !== 'feed';
-  listPage.hidden = view !== 'catalog' && view !== 'detail';
+  listPage.hidden = view !== 'catalog';
   detailPage.hidden = view !== 'detail';
-  clipPage.hidden = view !== 'clip';
-  document.querySelectorAll('.tabbar button').forEach((button) => {
-    const active = (view === 'feed' && button.dataset.view === 'feed') ||
-      ((view === 'catalog' || view === 'detail') && button.dataset.view === 'catalog');
-    button.classList.toggle('active', active);
+  addPage.hidden = view !== 'add';
+  loginPage.hidden = view !== 'login';
+  const activeTab = view === 'detail' ? 'catalog' : view;
+  document.querySelectorAll('.mobile-tabbar .tab-item').forEach((button) => {
+    button.classList.toggle('active', button.dataset.view === activeTab);
   });
   window.scrollTo(0, 0);
 }
@@ -307,12 +479,15 @@ function showView(view) {
 function route() {
   const hash = location.hash || '#/feed';
   const match = /^#\/indexes\/(\d+)$/.exec(hash);
-  if (hash === '#/clip') {
-    showView('clip');
-    if (!clipPage.hasChildNodes()) clipPage.append(imageSearch());
+  if (hash === '#/add') {
+    showView('add');
     return;
   }
-  if (hash === '#/catalog' || hash === '#/') {
+  if (hash === '#/login') {
+    showView('login');
+    return;
+  }
+  if (hash === '#/catalog' || hash === '#/' || hash === '#/tile') {
     showView('catalog');
     if (!listRun) loadList(0);
     return;
@@ -323,7 +498,10 @@ function route() {
     return;
   }
   showView('feed');
-  if (!feedItems.length) loadFeed();
+  if (!feedCurrent) loadFeed();
 }
+
 window.addEventListener('hashchange', route);
+// необязательная стартовая страница для демонстрации: VITE_START_ROUTE="#/indexes/1"
+if (!location.hash && import.meta.env.VITE_START_ROUTE) location.hash = import.meta.env.VITE_START_ROUTE;
 route();

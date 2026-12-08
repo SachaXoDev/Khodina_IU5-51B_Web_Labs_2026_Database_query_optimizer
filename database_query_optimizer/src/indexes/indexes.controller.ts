@@ -16,7 +16,6 @@ import {
   HttpCode,
   HttpStatus,
   Header,
-  Headers,
   Res,
 } from '@nestjs/common';
 import {
@@ -38,7 +37,6 @@ import { CreateDraftDto } from './dto/create-draft.dto';
 import { PublishIndexDto } from './dto/publish-index.dto';
 import { LikeIndexDto } from './dto/like-index.dto';
 import { CLIP_CANDIDATE_PAGE_SIZE, ClipCandidatePageDto, FeedResponseDto, IndexPageDto, IndexResponseDto } from './dto/index-response.dto';
-import { RotationDto } from './dto/rotation.dto';
 import { FEED_GUEST_COOKIE, FEED_TTL_SECONDS } from './feed-state.service';
 import { SessionGuard, AuthenticatedRequest } from '../auth/guards/session.guard';
 import { OptionalSessionGuard } from '../auth/guards/optional-session.guard';
@@ -271,20 +269,6 @@ export class IndexesController {
     @Body() dto?: PublishIndexDto,
   ): Promise<IndexResponseDto> {
     return this.indexesService.publish(id, req.userId!, dto);
-  }
-
-  @Put(':id/rotation')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Сохранение результата расчёта от сервиса поворота' })
-  @ApiResponse({ status: 204, description: 'Поворот сохранён' })
-  @ApiResponse({ status: 401, description: 'Неверный X-Result-Key' })
-  async saveRotation(
-    @Param('id', ParseIntPipe) id: number,
-    @Headers('x-result-key') resultKey: string | undefined,
-    @Body() dto: RotationDto,
-  ): Promise<void> {
-    if (id < 1 || id > MAX_INT) throw new BadRequestException('Некорректный id');
-    await this.indexesService.saveRotation(id, resultKey, dto);
   }
 
   /**

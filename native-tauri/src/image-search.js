@@ -1,5 +1,4 @@
 import { candidates } from './api.js';
-import sampleImage from '../../database_query_optimizer/public/media/index_users_email.jpg?url';
 import {
   bySimilarity, DEFAULT_THRESHOLD, MAX_FILE_BYTES, MAX_THRESHOLD, MAX_TOP_K, MIN_THRESHOLD, selectMatches,
 } from './clip-ranking.js';
@@ -7,25 +6,27 @@ import {
 const formatThreshold = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format;
 const formatScore = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format;
 const DIAGNOSTIC_PAGE_SIZE = 100;
+const sampleImage = `${import.meta.env.BASE_URL}media/index_users_email.jpg`;
 
 export function imageSearch() {
   const panel = document.createElement('details');
   panel.className = 'surface image-search';
+  panel.open = true;
   panel.innerHTML = `
-    <summary>Поиск по изображению <span class="eyebrow">CLIP на устройстве</span></summary>
-    <p>CLIP сравнивает фото со всеми доступными английскими описаниями опубликованных карточек (50–100 символов). Фото не отправляется на сервер.
+    <summary>Поиск по изображению <span class="eyebrow">SigLIP на устройстве</span></summary>
+    <p>SigLIP сравнивает фото со всеми доступными английскими описаниями опубликованных карточек (50–100 символов). Фото не отправляется на сервер.
       ${import.meta.env.VITE_BUNDLE_CLIP === '1' ? 'Модель уже входит в сборку.' : 'При первом запуске модель загружается из интернета.'}</p>
     <form class="controls" novalidate>
       <label class="image-file">Изображение (PNG, JPEG или WebP)
         <span class="file-picker"><span data-file-name>Выбрать файл</span><input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Выбрать изображение"></span>
       </label>
-      <label>Порог нормализованного сходства <output></output><input type="range" min="${MIN_THRESHOLD}" max="${MAX_THRESHOLD}" step="0.01" value="${DEFAULT_THRESHOLD}"></label>
+      <label>Порог косинусного сходства <output></output><input type="range" min="${MIN_THRESHOLD}" max="${MAX_THRESHOLD}" step="0.01" value="${DEFAULT_THRESHOLD}"></label>
       <label>Макс. результатов<input type="number" min="1" max="${MAX_TOP_K}" step="1" value="1" required></label>
       <button type="submit" class="primary">Найти совпадения</button>
       <button type="button" data-sample>Проверить на примере</button>
       <button type="button" hidden>Отменить</button>
     </form>
-    <p class="muted explain">Сходство = (косинус + 1) / 2. Это оценка, а не вероятность. Фильтры каталога не ограничивают поиск по фото.</p>
+    <p class="muted explain">Сходство — косинус между эмбеддингами SigLIP. Это оценка, а не вероятность. Фильтры каталога не ограничивают поиск по фото.</p>
     <p class="message" role="status" aria-live="polite"></p>
     <ol class="matches" hidden></ol>
     <details class="raw-scores" hidden><summary>Оценки всех кандидатов</summary><ol class="matches"></ol>
@@ -146,7 +147,7 @@ export function imageSearch() {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       await search(new File([await response.blob()], 'cabinet.jpg', { type: 'image/jpeg' }));
     } catch (error) {
-      console.warn('Не удалось прочитать встроенный пример CLIP', error);
+      console.warn('Не удалось прочитать встроенный пример SigLIP', error);
       setStatus('Не удалось открыть встроенный пример.', true);
     } finally {
       if (!request) sample.disabled = false;
@@ -212,11 +213,11 @@ function scorePage(worker, file, candidates, compared, signal, setStatus) {
     signal.addEventListener('abort', abort, { once: true });
     worker.onmessage = ({ data }) => {
       if (data.status) setStatus(data.status);
-      if (data.error) finish(reject, new Error(`Не удалось выполнить поиск CLIP: ${data.error}`));
+      if (data.error) finish(reject, new Error(`Не удалось выполнить поиск SigLIP: ${data.error}`));
       else if (data.scores) finish(resolve, data.scores);
     };
     worker.onerror = worker.onmessageerror = () => finish(reject, new Error(
-      'Не удалось запустить CLIP. Проверьте, обновлена ли операционная система.',
+      'Не удалось запустить SigLIP. Проверьте, обновлена ли операционная система.',
     ));
     try {
       worker.postMessage({ file, candidates, compared });

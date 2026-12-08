@@ -1,4 +1,4 @@
-import { fetch as nativeFetch } from '@tauri-apps/plugin-http';
+import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { config } from './config.js';
 import { candidatePages } from './clip-ranking.js';
 
@@ -9,7 +9,13 @@ try {
   connection = { apiOrigin: '', mediaOrigin: '' };
 }
 export const { apiOrigin, mediaOrigin } = connection;
-export const PAGE_SIZE = 12;
+// В приложении Tauri запросы идут через плагин http (обходит CORS и подпись),
+// в обычном браузере (предпросмотр вёрстки) — через window.fetch.
+const nativeFetch = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  ? tauriFetch
+  : window.fetch.bind(window);
+
+export const PAGE_SIZE = 24;   // как в React-приложении (ListPage)
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
@@ -76,11 +82,11 @@ async function json(path, signal) {
   }
 }
 
-export async function catalog({ search, indexType, minCardinality, offset }, signal) {
+export async function catalog({ minCardinality, offset }, signal) {
   const q = new URLSearchParams({ limit: PAGE_SIZE, offset });
-  if (search) q.set('search', search);
-  if (indexType) q.set('indexType', indexType);
-  if (minCardinality !== '') q.set('minCardinality', minCardinality);
+  if (minCardinality !== '' && minCardinality !== undefined && minCardinality !== null) {
+    q.set('minCardinality', minCardinality);
+  }
   const page = await json(`/api/indexes?${q}`, signal);
   if (!Array.isArray(page?.items) || page.items.length > PAGE_SIZE || !page.items.every(validItem) ||
       !Number.isSafeInteger(page.total) || page.total < 0 || page.offset !== offset || page.limit !== PAGE_SIZE) {
@@ -93,6 +99,19 @@ export async function detail(id, signal) {
   const item = await json(`/api/indexes/${id}`, signal);
   if (!validItem(item) || item.id !== id) throw new Error('Сервер вернул некорректную карточку индекса.');
   return item;
+}
+
+export async function feed({ id, next } = {}, signal) {
+  const q = new URLSearchParams();
+  if (id !== undefined) q.set('id', String(id));
+  if (next) q.set('next', 'true');
+  const suffix = q.size ? `?${q}` : '';
+  const result = await json(`/api/indexes/feed${suffix}`, signal);
+  if (!result || !Number.isSafeInteger(result.batchSize) || result.batchSize < 0 ||
+      (result.current !== null && !validItem(result.current))) {
+    throw new Error('Сервер вернул некорректную карточку ленты.');
+  }
+  return result;
 }
 
 export function candidates(signal) {
@@ -109,7 +128,7 @@ function validItem(item) {
 export function thumbnail(source, signal) {
   const url = new URL(source, apiOrigin);
   if (![apiOrigin, mediaOrigin].includes(url.origin) || url.username || url.password || !/^\/(media|assets)\//.test(url.pathname)) {
-    throw new Error('Thumbnail is outside the configured LAN media scope.');
+    throw new Error('Изображение вне адреса сервера, заданного при сборке.');
   }
   return get(url, MAX_IMAGE_BYTES, signal, 'image/*', (type) => /^image\/(jpeg|png|webp|gif|svg\+xml|avif)$/.test(type));
 }

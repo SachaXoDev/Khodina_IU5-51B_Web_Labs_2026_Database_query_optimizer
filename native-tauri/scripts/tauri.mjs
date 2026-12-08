@@ -16,13 +16,14 @@ if (command === 'dev' || command === 'build') {
     const { apiOrigin, mediaOrigin } = config(values.VITE_API_URL, values.VITE_MEDIA_URL);
     env = { ...env, VITE_API_URL: apiOrigin, VITE_MEDIA_URL: mediaOrigin };
     const allow = [...new Set([
-      `${apiOrigin}/api/indexes`, `${apiOrigin}/api/indexes/:id([0-9]+)`, `${apiOrigin}/api/indexes/clip-candidates`,
-      `${apiOrigin}/media/*`, `${apiOrigin}/assets/*`, `${mediaOrigin}/media/*`, `${mediaOrigin}/assets/*`,
+      `${apiOrigin}/api/indexes`, `${apiOrigin}/api/indexes/feed`, `${apiOrigin}/api/indexes/draft`,
+      `${apiOrigin}/api/indexes/clip-candidates`, `${apiOrigin}/api/indexes/:id([0-9]+)`,
+      `${mediaOrigin}/media/*`, `${mediaOrigin}/assets/*`,
     ])].map((url) => ({ url }));
     options = ['--config', JSON.stringify({
       app: { security: { capabilities: [{
         identifier: 'guest-catalog',
-        description: 'Only the bundled guest catalog window may load the configured LAN API and thumbnail paths.',
+        description: 'Only the bundled guest catalog window may load the configured API and thumbnail paths.',
         windows: ['main'],
         permissions: [{ identifier: 'http:default', allow }],
       }] } },

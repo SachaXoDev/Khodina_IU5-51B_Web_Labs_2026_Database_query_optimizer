@@ -1,9 +1,9 @@
 export const CANDIDATE_PAGE_SIZE = 100;
 const MAX_ID = 2_147_483_647;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
-export const DEFAULT_THRESHOLD = 0.65;
-export const MIN_THRESHOLD = 0.40;
-export const MAX_THRESHOLD = 0.90;
+export const DEFAULT_THRESHOLD = 0.10;
+export const MIN_THRESHOLD = 0;
+export const MAX_THRESHOLD = 0.30;
 export const MAX_TOP_K = 20;
 
 export function validateCandidatePage(page, afterId) {
@@ -39,18 +39,18 @@ export async function* candidatePages(fetchPage) {
 
 export function l2normalize(vector) {
   const norm = Math.hypot(...vector);
-  if (!Number.isFinite(norm) || norm === 0) throw new Error('CLIP returned an invalid embedding.');
+  if (!Number.isFinite(norm) || norm === 0) throw new Error('SigLIP returned an invalid embedding.');
   return Float32Array.from(vector, (value) => value / norm);
 }
 
 export function scoreEntries(image, entries, textVectors) {
   return entries.map((entry, row) => {
     const text = textVectors[row];
-    if (text.length !== image.length) throw new Error('CLIP text and image dimensions do not match.');
+    if (text.length !== image.length) throw new Error('SigLIP text and image dimensions do not match.');
     let dot = 0;
     for (let i = 0; i < image.length; i++) dot += image[i] * text[i];
     const cosine = Math.max(-1, Math.min(1, dot));
-    return { ...entry, cosine, score: (cosine + 1) / 2 };
+    return { ...entry, cosine, score: cosine };
   });
 }
 
