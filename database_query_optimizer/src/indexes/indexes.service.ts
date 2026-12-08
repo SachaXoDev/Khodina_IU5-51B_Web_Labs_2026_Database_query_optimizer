@@ -21,7 +21,6 @@ import { CreateDraftDto } from './dto/create-draft.dto';
 import { PublishIndexDto } from './dto/publish-index.dto';
 import { ClipCandidateDto, ClipCandidatePageDto, FeedResponseDto, IndexPageDto, IndexResponseDto } from './dto/index-response.dto';
 import { FeedStateService, FEED_BATCH_SIZE } from './feed-state.service';
-import { RotationDto } from './dto/rotation.dto';
 
 const DEMO_MODEL = '/assets/demo-index-model.glb';
 const DEMO_IMAGE = '/assets/default_index.svg';
@@ -343,51 +342,7 @@ export class IndexesService implements OnModuleInit {
     if (!entity) return { current: null, position: null, batchSize: selected.batchSize };
 
     const current = await this.toDto(entity, currentUserId);
-    if (selected.shouldRotate) void this.requestRotation(entity);
     return { current, position: selected.position, batchSize: selected.batchSize };
-  }
-
-  private async requestRotation(entity: DatabaseIndex): Promise<void> {
-    const configuredUrl = this.config.get<string>('ASYNC_ROTATION_URL');
-    if (!configuredUrl) {
-      this.logger.warn(`Поворот ${entity.id} пропущен: переменная ASYNC_ROTATION_URL не задана`);
-      return;
-    }
-
-    try {
-      const endpoint = new URL(configuredUrl);
-      const pathname = endpoint.pathname.replace(/\/+$/, '');
-      endpoint.pathname = pathname.endsWith('/rotate') ? pathname : `${pathname}/rotate`;
-
-      const { id, rotationX, rotationY } = entity;
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, rotationX, rotationY }),
-        redirect: 'error',
-        signal: AbortSignal.timeout(2500),
-      });
-      await response.body?.cancel();
-      if (response.status !== 202) throw new Error(`HTTP ${response.status}`);
-    } catch (error) {
-      this.logger.warn(`Не удалось запустить поворот для ${entity.id}: ${String(error)}`);
-    }
-  }
-
-  async saveRotation(id: number, suppliedKey: string | undefined, dto: RotationDto): Promise<void> {
-    const expectedKey = this.config.get<string>('ROTATION_RESULT_KEY');
-    if (!expectedKey || typeof suppliedKey !== 'string' || !timingSafeEqual(
-      createHash('sha256').update(suppliedKey).digest(), createHash('sha256').update(expectedKey).digest(),
-    )) {
-      throw new UnauthorizedException('Неверный X-Result-Key');
-    }
-
-    const { rotationX, rotationY } = dto;
-    if (!Number.isFinite(rotationX) || !Number.isFinite(rotationY)) {
-      throw new BadRequestException('Углы поворота должны быть конечными числами');
-    }
-    const result = await this.indexRepository.update({ id, status: IndexStatus.PUBLISHED }, { rotationX, rotationY });
-    if (!result.affected) throw new NotFoundException('Услуга не найдена');
   }
 
   /**

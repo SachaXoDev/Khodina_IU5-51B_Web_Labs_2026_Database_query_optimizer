@@ -65,7 +65,7 @@ async function bootstrap() {
     },
   });
 
-  const port = process.env.PORT || 3108;
+  const port = process.env.PORT || 3000;
   await app.listen(port);
   console.log(`🚀 Приложение запущено: http://localhost:${port}/api`);
   console.log(`📚 Swagger документация: http://localhost:${port}/api/docs`);
