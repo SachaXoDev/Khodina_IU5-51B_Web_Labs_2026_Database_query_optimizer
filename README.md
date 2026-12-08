@@ -1,70 +1,29 @@
-# Database Query Optimizer — бэкенд (NestJS)
+# Доп по нативному приложению — клиент Tauri 2
 
-Учебный каталог конфигураций индексов PostgreSQL: карточки индексов, черновики, публикация, отметки «Нравится» и лента. Репозиторий содержит только бэкенд и гостевой клиент Tauri; интерфейс React вынесен в отдельный репозиторий.
+Ветка содержит только гостевое нативное приложение. Серверная часть (NestJS, PostgreSQL, Redis, MinIO) лежит в ветке `extras/indexes`, интерфейс React — в репозитории `database-query-optimizer-frontend`.
 
-## Состав
+## Что внутри
 
-| Каталог | Назначение |
+| Путь | Назначение |
 |---|---|
-| `database_query_optimizer/` | NestJS: REST API, TypeORM, PostgreSQL, Redis, MinIO. |
-| `native-tauri/` | Гостевой клиент Tauri 2: лента, нижняя навигация, локальный поиск CLIP. |
-| `docker-compose.yml` | PostgreSQL, Redis, MinIO и Adminer для локального стенда. |
-| `lab3_postman_collection.json` | Коллекция Postman для проверки API. |
-
-## Стек
-
-NestJS 12, TypeScript 5, TypeORM, PostgreSQL 16, Redis 7, MinIO, Swagger/OpenAPI 3.0. Клиент Tauri 2, React-сборка в отдельном репозитории.
+| `native-tauri/src/` | Интерфейс и логика клиента: лента, плитка с фильтром, «Подробнее», поиск по фото. |
+| `native-tauri/src/clip-model.js` | SigLIP `Xenova/siglip-base-patch16-224`: `SiglipTextModel` + `SiglipVisionModel`, `pooler_output`, 768 измерений. |
+| `native-tauri/src/clip-ranking.js` | Косинус между эмбеддингами, порог 0,10 и TopK = 1. |
+| `native-tauri/src/clip.worker.js` | Инференс в Web Worker, изображение не покидает устройство. |
+| `native-tauri/scripts/bundle-clip.mjs` | Кладёт веса в `public/models` для сборки без интернета. |
+| `native-tauri/scripts/calibrate.mjs` | Подбор порога и TopK на размеченных фото. |
+| `native-tauri/src-tauri/` | Оболочка Tauri: конфиг, capabilities с allowlist API, Rust-код. |
 
 ## Запуск
 
-```sh
-docker compose up -d
-cd database_query_optimizer
-npm ci
-cp .env.example .env
-npm run start:dev
-```
-
-API: `http://localhost:3108/api`, Swagger: `http://localhost:3108/api/docs`.
-
-Для Tauri:
+Нужен работающий API на порту 3108 (ветка `extras/indexes`).
 
 ```sh
 cd native-tauri
 npm ci
-cp .env.example .env.local
-# VITE_API_URL=http://<IP-сервера>:3108
-npm run tauri -- dev
+printf 'VITE_API_URL=http://<IP в локальной сети>:3108\n' > .env.local
+VITE_BUNDLE_CLIP=1 npm run tauri -- build --bundles app
+open "src-tauri/target/release/bundle/macos/Index Catalog.app"
 ```
 
-## Основные маршруты
-
-| Метод | URL | Назначение |
-|---|---|---|
-| POST | `/api/auth/register` | Регистрация. |
-| POST | `/api/auth/login` | Вход, сессия Redis. |
-| POST | `/api/auth/logout` | Выход. |
-| GET | `/api/auth/me` | Профиль. |
-| GET | `/api/indexes` | Каталог с фильтрами и пагинацией. |
-| GET | `/api/indexes/feed` | Лента. |
-| GET | `/api/indexes/:id` | Карточка. |
-| GET | `/api/indexes/draft` | Свой черновик. |
-| POST | `/api/indexes` | Создать или обновить черновик. |
-| PUT | `/api/indexes/:id/publish` | Опубликовать. |
-| DELETE | `/api/indexes/:id` | Логически удалить. |
-| POST | `/api/indexes/:id/like` | Поставить или снять лайк. |
-
-## Ссылки
-
-- Фронтенд: https://github.com/SachaXoDev/database-query-optimizer-frontend
-- Демо GitHub Pages: https://sachaxodev.github.io/database-query-optimizer-frontend/
-- Tauri: каталог `native-tauri/` в этом репозитории.
-
-## Дополнительное задание «Индексы»
-
-```sh
-psql -h localhost -p 5435 -U postgres -d database_optimizer_db -f scripts/demo_optimizer_seed.sql
-psql -h localhost -p 5435 -U postgres -d database_optimizer_db -f scripts/demo_optimizer_benchmark.sql
-```
-
-Скрипт создаёт 120 000 карточек, включает составной B-tree по `(status, cardinality, id)` и печатает время выборки и `COUNT` до и после. Ожидаемый порядок: единицы миллисекунд после включения индекса.
+Адрес API вшивается в сборку и в allowlist Tauri, поэтому при смене сети приложение пересобирается. Веса SigLIP (204 МБ) в git не хранятся: `public/models/` в `.gitignore`, файлы готовит `npm run bundle-clip`-скрипт.
